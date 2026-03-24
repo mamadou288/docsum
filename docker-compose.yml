@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./apps/backend
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             gunicorn config.wsgi:application --bind 0.0.0.0:8000 --reload"
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./apps/backend:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+
+  worker:
+    build:
+      context: ./apps/backend
+    command: celery -A config worker -l info
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./apps/backend:/app
+    depends_on:
+      - db
+      - redis
+
+  beat:
+    build:
+      context: ./apps/backend
+    command: celery -A config beat -l info
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./apps/backend:/app
+    depends_on:
+      - db
+      - redis
+
+  frontend:
+    build:
+      context: ./apps/frontend
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./apps/frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
